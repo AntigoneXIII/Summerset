@@ -16,6 +16,34 @@ if args.contains("--print-day") {
     exit(0)
 }
 
+// `Summerset --sun <latitude> <longitude>` prints sunrise and sunset for today and the solstices.
+if let i = args.firstIndex(of: "--sun"), i + 2 < args.count,
+   let lat = Double(args[i + 1]), let lon = Double(args[i + 2]) {
+    let f = ISO8601DateFormatter()
+    f.formatOptions = [.withFullDate]
+    f.timeZone = .current
+    for day in ["today", "2026-03-20", "2026-06-21", "2026-12-21"] {
+        let date = day == "today" ? Date() : f.date(from: day)!
+        switch SunTimes.compute(on: date, latitude: lat, longitude: lon) {
+        case let .times(r, s): print("\(day)  sunrise \(r.clockString)  sunset \(s.clockString)")
+        case .alwaysUp: print("\(day)  sun up all day")
+        case .alwaysDown: print("\(day)  sun down all day")
+        }
+    }
+    exit(0)
+}
+
+// `Summerset --find-city <name>` prints the places the city search finds.
+if let i = args.firstIndex(of: "--find-city"), i + 1 < args.count {
+    let locator = Locator.shared
+    locator.searchCity(args[i + 1])
+    let deadline = Date().addingTimeInterval(10)
+    repeat { RunLoop.main.run(until: Date().addingTimeInterval(0.2)) } while locator.searching && Date() < deadline
+    for p in locator.results { print(String(format: "%@  %.3f, %.3f", p.name, p.latitude, p.longitude)) }
+    if locator.results.isEmpty { print("no results (\(locator.status))") }
+    exit(0)
+}
+
 // `Summerset --snapshot <dir>` renders the panel pages to PNGs without touching the screen.
 if let i = args.firstIndex(of: "--snapshot"), i + 1 < args.count {
     MainActor.assumeIsolated {
@@ -70,6 +98,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         Hotkeys.shared.onPress = { [weak self] action in self?.handle(action) }
         Hotkeys.shared.start()
+        Locator.shared.refreshIfAllowed() // pick up a new place after travel
 
         engine.objectWillChange
             .merge(with: engine.settings.objectWillChange)

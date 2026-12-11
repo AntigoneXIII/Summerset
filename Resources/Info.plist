@@ -22,6 +22,10 @@
     <string>1</string>
     <key>LSMinimumSystemVersion</key>
     <string>13.0</string>
+    <key>NSLocationUsageDescription</key>
+    <string>Summerset uses your location to work out sunrise and sunset. It stays on your Mac.</string>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>Summerset uses your location to work out sunrise and sunset. It stays on your Mac.</string>
     <key>LSUIElement</key>
     <true/>
     <key>NSHighResolutionCapable</key>

@@ -140,12 +140,17 @@ struct PanelView: View {
             Text("Schedule").font(.system(size: 13, weight: .semibold))
             DayStrip(settings: settings)
 
+            SunSettings(settings: settings, locator: .shared)
+                .background(Card())
+
             VStack(spacing: 0) {
                 PhaseRow(phase: .day, minutes: $settings.morning, summary: "Normal colours",
+                         sunMinutes: sunInUse ? settings.effectiveMorning : nil,
                          tint: .neutral, expanded: $expanded) { EmptyView() }
                 Divider().padding(.leading, 34)
                 PhaseRow(phase: .evening, minutes: $settings.evening,
                          summary: "Red \(pct(settings.eveningWarmth))",
+                         sunMinutes: sunInUse ? settings.effectiveEvening : nil,
                          tint: ColorMath.tint(for: Level(warmth: settings.eveningWarmth, dim: 0)),
                          expanded: $expanded) {
                     GradientSlider(title: "Red", value: $settings.eveningWarmth, track: Brand.warmthGradient)
@@ -189,7 +194,7 @@ struct PanelView: View {
                     Button("For 1 hour") { engine.pause(for: 3600) }
                     Button("For 3 hours") { engine.pause(for: 3 * 3600) }
                     Button("Until tomorrow morning") {
-                        engine.pause(for: Schedule.nextDate(atMinute: settings.morning, after: Date()).timeIntervalSinceNow)
+                        engine.pause(for: Schedule.nextDate(atMinute: settings.effectiveMorning, after: Date()).timeIntervalSinceNow)
                     }
                 } label: {
                     Label("Pause", systemImage: "pause.fill")
@@ -233,6 +238,8 @@ struct PanelView: View {
             }
         )
     }
+
+    private var sunInUse: Bool { settings.sun.map { if case .times = $0 { return true } else { return false } } ?? false }
 
     private func pct(_ v: Double) -> String { "\(Int((v * 100).rounded()))%" }
 }
@@ -455,6 +462,8 @@ struct PhaseRow<Controls: View>: View {
     let phase: Phase
     @Binding var minutes: Int
     let summary: String
+    /// When set, this start time comes from the sun and is shown instead of the editable time.
+    var sunMinutes: Int? = nil
     let tint: Tint
     @Binding var expanded: Phase?
     @ViewBuilder var controls: Controls
@@ -479,7 +488,17 @@ struct PhaseRow<Controls: View>: View {
                 .contentShape(Rectangle())
                 .onTapGesture { toggle() }
 
-                TimeField(minutes: $minutes)
+                if let sunMinutes {
+                    HStack(spacing: 4) {
+                        Image(systemName: phase == .day ? "sunrise.fill" : "sunset.fill")
+                            .foregroundStyle(Brand.orange)
+                        Text(Schedule.timeString(sunMinutes)).monospacedDigit()
+                    }
+                    .font(.callout)
+                    .help(phase == .day ? "Day starts at sunrise" : "Evening starts at sunset")
+                } else {
+                    TimeField(minutes: $minutes)
+                }
 
                 Image(systemName: "chevron.right")
                     .font(.system(size: 10, weight: .semibold))
@@ -561,5 +580,134 @@ struct DayStrip: View {
             .foregroundStyle(.tertiary)
         }
         .help("Your schedule across the day. The line marks the time now.")
+    }
+}
+
+// MARK: - Sunrise and sunset
+
+struct SunSettings: View {
+    @ObservedObject var settings: Preferences
+    @ObservedObject var locator: Locator
+    @State private var typing = false
+    @State private var query = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Follow sunrise and sunset").font(.callout.weight(.medium))
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+                Toggle("", isOn: $settings.followSun)
+                    .toggleStyle(.switch)
+                    .tint(Brand.orange)
+                    .controlSize(.small)
+                    .labelsHidden()
+            }
+            if settings.followSun {
+                placeControls
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .onChange(of: settings.followSun) { on in
+            if on && settings.place == nil { locator.locate() }
+        }
+    }
+
+    private var subtitle: String {
+        guard settings.followSun else { return "Day and evening start at the times you set." }
+        guard let place = settings.place else { return "Summerset needs to know roughly where you are." }
+        let where_ = place.name.isEmpty ? "" : " in \(place.name)"
+        switch settings.sun {
+        case let .times(rise, set)?:
+            return "Today\(where_): sunrise \(Schedule.timeString(rise)), sunset \(Schedule.timeString(set))."
+        case .alwaysUp?:
+            return "The sun doesn't set today\(where_), so your set times are used."
+        default:
+            return "The sun doesn't rise today\(where_), so your set times are used."
+        }
+    }
+
+    @ViewBuilder private var placeControls: some View {
+        if typing {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    TextField("City or town", text: $query)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit { locator.searchCity(query) }
+                    Button("Search") { locator.searchCity(query) }
+                        .disabled(query.trimmingCharacters(in: .whitespaces).isEmpty)
+                    Button("Cancel") { typing = false; query = ""; locator.clearResults() }
+                        .buttonStyle(.borderless)
+                }
+                .controlSize(.small)
+                if locator.searching {
+                    ProgressView().controlSize(.small)
+                }
+                ForEach(locator.results, id: \.name) { place in
+                    Button {
+                        locator.choose(place)
+                        typing = false
+                        query = ""
+                    } label: {
+                        HStack {
+                            Image(systemName: "mappin.and.ellipse").foregroundStyle(.secondary)
+                            Text(place.name)
+                            Spacer()
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .font(.callout)
+                    .padding(.vertical, 2)
+                }
+                statusMessage
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 14) {
+                    Button {
+                        locator.locate()
+                    } label: {
+                        Label(locator.status == .locating ? "Finding your location" : (settings.place == nil ? "Use my location" : "Update my location"),
+                              systemImage: "location.fill")
+                    }
+                    .disabled(locator.status == .locating)
+                    Button("Type a city instead") { typing = true }
+                }
+                .buttonStyle(.borderless)
+                .font(.callout)
+                statusMessage
+            }
+        }
+    }
+
+    @ViewBuilder private var statusMessage: some View {
+        switch locator.status {
+        case .denied:
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Location access is off for Summerset. Turn it on in System Settings, or type a city.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Open Location Services settings") {
+                    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocationServices")!)
+                }
+                .buttonStyle(.link)
+                .font(.caption)
+            }
+        case let .failed(message):
+            Text(message)
+                .font(.caption)
+                .foregroundStyle(Brand.orange)
+                .fixedSize(horizontal: false, vertical: true)
+        default:
+            EmptyView()
+        }
     }
 }

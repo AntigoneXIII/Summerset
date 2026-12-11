@@ -32,6 +32,18 @@ final class Preferences: ObservableObject {
     @Published var nightWarmth: Double { didSet { save(nightWarmth, "nightWarmth") } }
     @Published var nightDim: Double { didSet { save(nightDim, "nightDim") } }
 
+    /// Use sunrise and sunset for the start of day and evening, instead of the set times.
+    @Published var followSun: Bool { didSet { save(followSun, "followSun") } }
+    /// The place sunrise and sunset are worked out for. Nil until the user gives one.
+    @Published var place: Place? { didSet { savePlace() } }
+
+    struct Place: Codable, Equatable {
+        var latitude: Double
+        var longitude: Double
+        /// "Cape Town", or empty if the name is not known.
+        var name: String
+    }
+
     private init() {
         defaults.register(defaults: [
             "enabled": true,
@@ -45,6 +57,7 @@ final class Preferences: ObservableObject {
             "eveningWarmth": 0.45,
             "nightWarmth": 0.85,
             "nightDim": 0.15,
+            "followSun": false,
         ])
         enabled = defaults.bool(forKey: "enabled")
         mode = Mode(rawValue: defaults.string(forKey: "mode") ?? "") ?? .schedule
@@ -57,6 +70,43 @@ final class Preferences: ObservableObject {
         eveningWarmth = defaults.double(forKey: "eveningWarmth")
         nightWarmth = defaults.double(forKey: "nightWarmth")
         nightDim = defaults.double(forKey: "nightDim")
+        followSun = defaults.bool(forKey: "followSun")
+        place = defaults.data(forKey: "place").flatMap { try? JSONDecoder().decode(Place.self, from: $0) }
+    }
+
+    private func savePlace() {
+        if let place, let data = try? JSONEncoder().encode(place) {
+            defaults.set(data, forKey: "place")
+        } else {
+            defaults.removeObject(forKey: "place")
+        }
+    }
+
+    // MARK: Times in use
+
+    /// Today's sun times, when following the sun and a place is known.
+    var sun: SunTimes.Result? {
+        guard followSun, let place else { return nil }
+        return SunTimes.compute(on: Date(), latitude: place.latitude, longitude: place.longitude)
+    }
+
+    /// True when following the sun but today has no sunrise or sunset there, so the set times are used.
+    var sunFallback: Bool {
+        if let sun, case .times = sun { return false }
+        return followSun && place != nil
+    }
+
+    var effectiveMorning: Int {
+        if case let .times(rise, _)? = sun { return rise }
+        return morning
+    }
+
+    var effectiveEvening: Int {
+        guard case let .times(_, set)? = sun else { return evening }
+        // Night is the user's bedtime and stays put. If the sun sets later than that (summer, far north
+        // or south), start evening a little before night so the order day, evening, night still holds.
+        let gap = (night - set + 1440) % 1440
+        return (gap < 30 || gap > 720) ? (night - 30 + 1440) % 1440 : set
     }
 
     private func save(_ value: Any, _ key: String) { defaults.set(value, forKey: key) }
@@ -75,8 +125,8 @@ struct Schedule {
 
     init(_ s: Preferences) {
         marks = [
-            Mark(minute: s.morning, phase: .day, level: .off),
-            Mark(minute: s.evening, phase: .evening, level: Level(warmth: s.eveningWarmth, dim: 0)),
+            Mark(minute: s.effectiveMorning, phase: .day, level: .off),
+            Mark(minute: s.effectiveEvening, phase: .evening, level: Level(warmth: s.eveningWarmth, dim: 0)),
             Mark(minute: s.night, phase: .night, level: Level(warmth: s.nightWarmth, dim: s.nightDim)),
         ].sorted { $0.minute < $1.minute }
         fadeMinutes = Double(max(s.fadeMinutes, 0))
@@ -100,6 +150,12 @@ struct Schedule {
 
     private func currentIndex(atMinute minute: Double) -> Int {
         marks.lastIndex { Double($0.minute) <= minute } ?? marks.count - 1
+    }
+
+    /// Minutes after midnight in the user's clock style, e.g. "19:30" or "7:30 PM".
+    static func timeString(_ minutes: Int) -> String {
+        let date = Calendar.current.date(byAdding: .minute, value: minutes, to: Calendar.current.startOfDay(for: Date()))!
+        return date.formatted(date: .omitted, time: .shortened)
     }
 
     static func minuteOfDay(_ date: Date) -> Double {

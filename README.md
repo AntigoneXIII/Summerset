@@ -2,6 +2,7 @@
 
 A macOS menu bar app that warms your screen toward orange and red in the evening and at night, on a schedule you set.
 
+- **Sunrise and sunset:** turn on "Follow sunrise and sunset" and day starts at sunrise and evening at sunset, worked out each day for where you are. Night stays at the bedtime you set. Summerset uses your Mac's location, or a city you type, and the location stays on your Mac. Near the poles, on days with no sunrise or sunset, it uses your set times.
 - **Two modes:** *Schedule* follows the times below. *Always on* holds one Red and Dim level all day and night.
 - **Schedule:** set when day, evening and night start. Each change fades in over the time you pick (default 40 minutes).
 - **Red and dim:** set how red and how dim the screen gets for evening and for night.
@@ -32,7 +33,9 @@ The logo sources are in `Resources/source`. `python3 tools/make_icons.py` (needs
 
 ```sh
 .build/release/Summerset --print-day        # prints the schedule for each half hour of the day
-.build/release/Summerset --snapshot <dir>   # writes the panel to <dir>/panel.png
+.build/release/Summerset --snapshot <dir>   # writes the panel pages to PNGs in <dir>
+.build/release/Summerset --sun <lat> <lon>  # prints sunrise and sunset for today and the solstices
+.build/release/Summerset --find-city <name> # prints what the city search finds
 ```
 
 ## How it works
