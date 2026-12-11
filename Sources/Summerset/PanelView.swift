@@ -10,9 +10,11 @@ struct PanelView: View {
         VStack(alignment: .leading, spacing: 14) {
             now
             Divider()
-            DayStrip(settings: settings)
-            schedule
-            Divider()
+            if settings.mode == .schedule {
+                DayStrip(settings: settings)
+                schedule
+                Divider()
+            }
             footer
         }
         .padding(16)
@@ -30,8 +32,16 @@ struct PanelView: View {
                     .toggleStyle(.switch)
                     .controlSize(.small)
                     .labelsHidden()
-                    .help("Turn Lowlight on or off")
+                    .help("Turn Summerset on or off")
             }
+            Picker("", selection: $settings.mode) {
+                Text("Schedule").tag(Mode.schedule)
+                Text("Always on").tag(Mode.always)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .onChange(of: settings.mode) { _ in engine.followSchedule() }
+
             Text(detail)
                 .font(.callout)
                 .foregroundStyle(.secondary)
@@ -47,7 +57,7 @@ struct PanelView: View {
                 set: { engine.setManual(warmth: engine.level.warmth, dim: $0) }
             ), range: 0...0.8)
 
-            if engine.manual != nil || engine.pausedUntil != nil {
+            if (engine.manual != nil && settings.mode == .schedule) || engine.pausedUntil != nil {
                 Button(engine.pausedUntil != nil ? "Resume now" : "Go back to the schedule") {
                     engine.pausedUntil != nil ? engine.resume() : engine.followSchedule()
                 }
@@ -59,6 +69,7 @@ struct PanelView: View {
     private var headline: String {
         if !settings.enabled { return "Off" }
         if engine.pausedUntil != nil { return "Paused" }
+        if settings.mode == .always { return "Always on" }
         return engine.phase.rawValue
     }
 
@@ -68,6 +79,9 @@ struct PanelView: View {
         if !settings.enabled { return "The screen keeps its normal colours." }
         if let until = engine.pausedUntil {
             return "Normal colours until \(until.formatted(date: .omitted, time: .shortened))."
+        }
+        if settings.mode == .always {
+            return "The screen stays at this level all day and night."
         }
         if let until = engine.manualUntil {
             return "Held where you set it until \(until.formatted(date: .omitted, time: .shortened)), then the schedule takes over."
@@ -137,7 +151,7 @@ struct PanelView: View {
                 do {
                     if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
                 } catch {
-                    NSLog("Lowlight: login item change failed: \(error)")
+                    NSLog("Summerset: login item change failed: \(error)")
                 }
             }
         )

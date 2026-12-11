@@ -1,7 +1,8 @@
-# Lowlight
+# Summerset
 
 A macOS menu bar app that warms your screen toward orange and red in the evening and at night, on a schedule you set.
 
+- **Two modes:** *Schedule* follows the times below. *Always on* holds one Red and Dim level all day and night.
 - **Schedule:** set when day, evening and night start. Each change fades in over the time you pick (default 40 minutes).
 - **Red and dim:** set how red and how dim the screen gets for evening and for night.
 - **Change it any time:** drag the Red or Dim slider at the top of the panel. Your setting holds until the next scheduled change, or until you click "Go back to the schedule".
@@ -16,21 +17,25 @@ macOS 13 or later. You need only the Xcode Command Line Tools (`xcode-select --i
 ## Build and install
 
 ```sh
-./build.sh            # builds build/Lowlight.app
+./build.sh            # builds build/Summerset.app
 ./build.sh --install  # also copies it to ~/Applications and opens it
 ```
 
-To start Lowlight when you log in, tick "Open at login" in the panel.
+To start Summerset when you log in, tick "Open at login" in the panel.
+
+## Icons
+
+The logo sources are in `Resources/source`. `python3 tools/make_icons.py` (needs Pillow) makes `AppIcon.icns` and the menu bar template images from them. The generated files are committed, so you only need to run it when the logo changes.
 
 ## Debug flags
 
 ```sh
-.build/release/Lowlight --print-day        # prints the schedule for each half hour of the day
-.build/release/Lowlight --snapshot <dir>   # writes the panel to <dir>/panel.png
+.build/release/Summerset --print-day        # prints the schedule for each half hour of the day
+.build/release/Summerset --snapshot <dir>   # writes the panel to <dir>/panel.png
 ```
 
 ## How it works
 
-Lowlight writes a gamma table to each display with `CGSetDisplayTransferByTable`. Up to 70% on the Red slider follows colour temperature from 6500 K down to 1900 K (candlelight). From 70% to 100% the app removes the remaining green, so 100% is pure red. Dim scales all three channels down.
+Summerset writes a gamma table to each display with `CGSetDisplayTransferByTable`. Up to 70% on the Red slider follows colour temperature from 6500 K down to 1900 K (candlelight). From 70% to 100% the app removes the remaining green, so 100% is pure red. Dim scales all three channels down.
 
-Lowlight works alongside Night Shift and True Tone. If you use Lowlight, you will probably want to turn Night Shift off.
+Summerset works alongside Night Shift and True Tone. If you use Summerset, you will probably want to turn Night Shift off.

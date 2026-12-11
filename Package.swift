@@ -2,12 +2,12 @@
 import PackageDescription
 
 let package = Package(
-    name: "Lowlight",
+    name: "Summerset",
     platforms: [.macOS(.v13)],
     targets: [
         .executableTarget(
-            name: "Lowlight",
-            path: "Sources/Lowlight",
+            name: "Summerset",
+            path: "Sources/Summerset",
             linkerSettings: [.linkedFramework("ServiceManagement")]
         )
     ]

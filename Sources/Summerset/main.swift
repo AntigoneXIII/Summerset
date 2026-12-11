@@ -4,7 +4,7 @@ import SwiftUI
 
 let args = CommandLine.arguments
 
-// `Lowlight --print-day` prints the schedule across a day without touching the screen.
+// `Summerset --print-day` prints the schedule across a day without touching the screen.
 if args.contains("--print-day") {
     let schedule = Schedule(Preferences.shared)
     for minute in stride(from: 0, to: 1440, by: 30) {
@@ -16,7 +16,7 @@ if args.contains("--print-day") {
     exit(0)
 }
 
-// `Lowlight --snapshot <dir>` renders the panel to a PNG without touching the screen.
+// `Summerset --snapshot <dir>` renders the panel to a PNG without touching the screen.
 if let i = args.firstIndex(of: "--snapshot"), i + 1 < args.count {
     MainActor.assumeIsolated {
         let view = PanelView(engine: Engine.shared, settings: Preferences.shared)
@@ -53,7 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let button = statusItem.button {
             button.target = self
             button.action = #selector(togglePopover)
-            button.toolTip = "Lowlight"
+            button.toolTip = "Summerset"
         }
 
         engine.start()
@@ -90,20 +90,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func refreshIcon() {
-        let symbol: String
-        if !engine.settings.enabled || engine.pausedUntil != nil {
-            symbol = "sun.max"
-        } else {
-            switch engine.phase {
-            case .day: symbol = "sun.max.fill"
-            case .evening: symbol = "sunset.fill"
-            case .night: symbol = "moon.fill"
-            }
-        }
-        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Lowlight")
+    private lazy var menuBarIcon: NSImage? = {
+        let image = NSImage(named: "MenuBarIcon")
+        image?.size = NSSize(width: 18, height: 18)
         image?.isTemplate = true
-        statusItem.button?.image = image
-        statusItem.button?.appearsDisabled = !engine.settings.enabled
+        image?.accessibilityDescription = "Summerset"
+        return image
+    }()
+
+    private func refreshIcon() {
+        statusItem.button?.image = menuBarIcon
+        // Faded while off or paused, so you can tell at a glance.
+        statusItem.button?.appearsDisabled = !engine.settings.enabled || engine.pausedUntil != nil
     }
 }

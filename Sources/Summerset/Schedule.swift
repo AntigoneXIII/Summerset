@@ -6,12 +6,23 @@ enum Phase: String {
     case night = "Night"
 }
 
+enum Mode: String, CaseIterable {
+    /// Follow the day, evening and night times.
+    case schedule
+    /// Hold one level all day.
+    case always
+}
+
 /// The user's settings, saved to UserDefaults as they change.
 final class Preferences: ObservableObject {
     static let shared = Preferences()
     private let defaults = UserDefaults.standard
 
     @Published var enabled: Bool { didSet { save(enabled, "enabled") } }
+    @Published var mode: Mode { didSet { save(mode.rawValue, "mode") } }
+    /// The level used in Always on mode.
+    @Published var alwaysWarmth: Double { didSet { save(alwaysWarmth, "alwaysWarmth") } }
+    @Published var alwaysDim: Double { didSet { save(alwaysDim, "alwaysDim") } }
     /// Times are minutes after midnight.
     @Published var morning: Int { didSet { save(morning, "morning") } }
     @Published var evening: Int { didSet { save(evening, "evening") } }
@@ -24,6 +35,9 @@ final class Preferences: ObservableObject {
     private init() {
         defaults.register(defaults: [
             "enabled": true,
+            "mode": Mode.schedule.rawValue,
+            "alwaysWarmth": 0.6,
+            "alwaysDim": 0.0,
             "morning": 7 * 60,
             "evening": 19 * 60,
             "night": 22 * 60,
@@ -33,6 +47,9 @@ final class Preferences: ObservableObject {
             "nightDim": 0.15,
         ])
         enabled = defaults.bool(forKey: "enabled")
+        mode = Mode(rawValue: defaults.string(forKey: "mode") ?? "") ?? .schedule
+        alwaysWarmth = defaults.double(forKey: "alwaysWarmth")
+        alwaysDim = defaults.double(forKey: "alwaysDim")
         morning = defaults.integer(forKey: "morning")
         evening = defaults.integer(forKey: "evening")
         night = defaults.integer(forKey: "night")

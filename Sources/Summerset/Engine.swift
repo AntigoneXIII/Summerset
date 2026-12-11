@@ -59,6 +59,15 @@ final class Engine: ObservableObject {
 
     /// Move the screen to `warmth` right away, holding it until the next scheduled change.
     func setManual(warmth: Double, dim: Double? = nil) {
+        pausedUntil = nil
+        if !settings.enabled { settings.enabled = true }
+        if settings.mode == .always {
+            // In Always on mode the sliders set the fixed level itself.
+            settings.alwaysWarmth = warmth
+            if let dim { settings.alwaysDim = dim }
+            update(fade: 0)
+            return
+        }
         let now = Date()
         let schedule = Schedule(settings)
         let next = schedule.nextMark(afterMinute: Schedule.minuteOfDay(now))
@@ -108,6 +117,8 @@ final class Engine: ObservableObject {
         let target: Level
         if !settings.enabled || pausedUntil != nil {
             target = .off
+        } else if settings.mode == .always {
+            target = Level(warmth: settings.alwaysWarmth, dim: settings.alwaysDim)
         } else {
             target = manual ?? scheduled.level
         }
