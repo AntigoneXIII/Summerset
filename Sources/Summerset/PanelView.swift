@@ -1,69 +1,117 @@
+import Carbon.HIToolbox
 import ServiceManagement
 import SwiftUI
+
+enum PanelPage { case main, shortcuts }
 
 struct PanelView: View {
     @ObservedObject var engine: Engine
     @ObservedObject var settings: Preferences
+    @ObservedObject var hotkeys: Hotkeys = .shared
+    @State var page: PanelPage = .main
     var onQuit: () -> Void = {}
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            now
-            Divider()
-            if settings.mode == .schedule {
-                DayStrip(settings: settings)
-                schedule
-                Divider()
+        Group {
+            switch page {
+            case .main: main
+            case .shortcuts: ShortcutsPage(hotkeys: hotkeys, onBack: { page = .main })
             }
-            footer
         }
-        .padding(16)
-        .frame(width: 320)
+        .frame(width: 330)
     }
 
-    // MARK: Now
+    // MARK: Main page
 
-    private var now: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(headline).font(.headline)
-                Spacer()
-                Toggle("", isOn: $settings.enabled)
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-                    .labelsHidden()
-                    .help("Turn Summerset on or off")
+    private var main: some View {
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 14) {
+                header
+                ModeSwitch(mode: $settings.mode)
+                    .onChange(of: settings.mode) { _ in engine.followSchedule() }
+                nowCard
+                shortcutHint
+                if settings.mode == .schedule {
+                    scheduleSection
+                }
             }
-            Picker("", selection: $settings.mode) {
-                Text("Schedule").tag(Mode.schedule)
-                Text("Always on").tag(Mode.always)
+            .padding(16)
+
+            Divider()
+            footer
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Brand.orange)
+                Brand.markImage.resizable().frame(width: 17, height: 17).foregroundStyle(Color(white: 0.94))
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .onChange(of: settings.mode) { _ in engine.followSchedule() }
+            .frame(width: 28, height: 28)
+            Text("Summerset").font(.system(size: 15, weight: .semibold))
+            Spacer()
+            Toggle("", isOn: $settings.enabled)
+                .toggleStyle(.switch)
+                .tint(Brand.orange)
+                .controlSize(.small)
+                .labelsHidden()
+                .help(settings.enabled ? "Turn Summerset off" : "Turn Summerset on")
+        }
+    }
 
-            Text(detail)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+    private var nowCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(headline).font(.system(size: 17, weight: .semibold))
+                    Spacer()
+                    if engine.pausedUntil != nil {
+                        Button("Resume") { engine.resume() }.buttonStyle(.link)
+                    } else if engine.manual != nil && settings.mode == .schedule && settings.enabled {
+                        Button("Back to schedule") { engine.followSchedule() }.buttonStyle(.link)
+                    }
+                }
+                Text(detail)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
-            LabeledSlider(label: "Red", value: Binding(
+            GradientSlider(title: "Red", value: Binding(
                 get: { engine.level.warmth },
                 set: { engine.setManual(warmth: $0) }
-            ), swatch: ColorMath.tint(for: Level(warmth: engine.level.warmth, dim: 0)))
+            ), track: Brand.warmthGradient)
 
-            LabeledSlider(label: "Dim", value: Binding(
+            GradientSlider(title: "Dim", value: Binding(
                 get: { engine.level.dim },
                 set: { engine.setManual(warmth: engine.level.warmth, dim: $0) }
-            ), range: 0...0.8)
-
-            if (engine.manual != nil && settings.mode == .schedule) || engine.pausedUntil != nil {
-                Button(engine.pausedUntil != nil ? "Resume now" : "Go back to the schedule") {
-                    engine.pausedUntil != nil ? engine.resume() : engine.followSchedule()
-                }
-                .buttonStyle(.link)
-            }
+            ), range: 0...0.8, track: Brand.dimGradient)
         }
+        .padding(14)
+        .background(Card())
+        .opacity(settings.enabled ? 1 : 0.6)
+    }
+
+    @ViewBuilder private var shortcutHint: some View {
+        let up = hotkeys.shortcuts[.moreRed]?.display
+        let down = hotkeys.shortcuts[.lessRed]?.display
+        Button { page = .shortcuts } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "keyboard")
+                if let up, let down {
+                    Text("Press \(Text(up).fontWeight(.medium)) or \(Text(down).fontWeight(.medium)) in any app to change red")
+                } else {
+                    Text("Set up keyboard shortcuts")
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Change keyboard shortcuts")
+        .padding(.top, -4)
     }
 
     private var headline: String {
@@ -74,74 +122,103 @@ struct PanelView: View {
     }
 
     private var detail: String {
+        let time: (Date) -> String = { $0.formatted(date: .omitted, time: .shortened) }
+        if !settings.enabled { return "Your screen has its normal colours. Move a slider to turn Summerset back on." }
+        if let until = engine.pausedUntil { return "Normal colours until \(time(until))." }
+        if settings.mode == .always { return "Your screen stays at this level all day and night." }
+        if let until = engine.manualUntil { return "You set this level. The schedule takes over again at \(time(until))." }
         let next = engine.nextChange
-        let at = next.at.formatted(date: .omitted, time: .shortened)
-        if !settings.enabled { return "The screen keeps its normal colours." }
-        if let until = engine.pausedUntil {
-            return "Normal colours until \(until.formatted(date: .omitted, time: .shortened))."
-        }
-        if settings.mode == .always {
-            return "The screen stays at this level all day and night."
-        }
-        if let until = engine.manualUntil {
-            return "Held where you set it until \(until.formatted(date: .omitted, time: .shortened)), then the schedule takes over."
-        }
-        return "\(next.phase.rawValue) starts at \(at)."
+        return "\(next.phase.rawValue) starts at \(time(next.at))."
     }
 
     // MARK: Schedule
 
-    private var schedule: some View {
+    @State private var expanded: Phase?
+
+    private var scheduleSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Schedule").font(.subheadline.weight(.semibold))
+            Text("Schedule").font(.system(size: 13, weight: .semibold))
+            DayStrip(settings: settings)
 
-            TimeRow(label: "Day starts", minutes: $settings.morning)
-
-            TimeRow(label: "Evening starts", minutes: $settings.evening)
-            LabeledSlider(label: "Red", value: $settings.eveningWarmth, indent: true,
-                          swatch: ColorMath.tint(for: Level(warmth: settings.eveningWarmth, dim: 0)))
-
-            TimeRow(label: "Night starts", minutes: $settings.night)
-            LabeledSlider(label: "Red", value: $settings.nightWarmth, indent: true,
-                          swatch: ColorMath.tint(for: Level(warmth: settings.nightWarmth, dim: 0)))
-            LabeledSlider(label: "Dim", value: $settings.nightDim, range: 0...0.8, indent: true)
-
-            HStack {
-                Text("Fade over")
-                Spacer()
-                Picker("", selection: $settings.fadeMinutes) {
-                    ForEach([0, 10, 20, 40, 60, 90], id: \.self) { m in
-                        Text(m == 0 ? "No fade" : "\(m) min").tag(m)
-                    }
+            VStack(spacing: 0) {
+                PhaseRow(phase: .day, minutes: $settings.morning, summary: "Normal colours",
+                         tint: .neutral, expanded: $expanded) { EmptyView() }
+                Divider().padding(.leading, 34)
+                PhaseRow(phase: .evening, minutes: $settings.evening,
+                         summary: "Red \(pct(settings.eveningWarmth))",
+                         tint: ColorMath.tint(for: Level(warmth: settings.eveningWarmth, dim: 0)),
+                         expanded: $expanded) {
+                    GradientSlider(title: "Red", value: $settings.eveningWarmth, track: Brand.warmthGradient)
                 }
-                .labelsHidden()
-                .fixedSize()
+                Divider().padding(.leading, 34)
+                PhaseRow(phase: .night, minutes: $settings.night,
+                         summary: "Red \(pct(settings.nightWarmth))" + (settings.nightDim > 0.005 ? ", dimmed \(pct(settings.nightDim))" : ""),
+                         tint: ColorMath.tint(for: Level(warmth: settings.nightWarmth, dim: 0)),
+                         expanded: $expanded) {
+                    GradientSlider(title: "Red", value: $settings.nightWarmth, track: Brand.warmthGradient)
+                    GradientSlider(title: "Dim", value: $settings.nightDim, range: 0...0.8, track: Brand.dimGradient)
+                }
+                Divider()
+                HStack {
+                    Text("Fade between them").font(.callout)
+                    Spacer()
+                    Picker("", selection: $settings.fadeMinutes) {
+                        ForEach([0, 10, 20, 40, 60, 90], id: \.self) { m in
+                            Text(m == 0 ? "No fade" : "Over \(m) min").tag(m)
+                        }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
             }
+            .background(Card())
         }
     }
 
     // MARK: Footer
 
     private var footer: some View {
-        HStack {
-            Menu("Pause") {
-                Button("For 1 hour") { engine.pause(for: 3600) }
-                Button("For 3 hours") { engine.pause(for: 3 * 3600) }
-                Button("Until tomorrow morning") {
-                    let morning = Schedule.nextDate(atMinute: settings.morning, after: Date())
-                    engine.pause(for: morning.timeIntervalSinceNow)
+        HStack(spacing: 14) {
+            if engine.pausedUntil != nil {
+                Button { engine.resume() } label: { Label("Resume", systemImage: "play.fill") }
+                    .buttonStyle(.borderless)
+            } else {
+                Menu {
+                    Button("For 1 hour") { engine.pause(for: 3600) }
+                    Button("For 3 hours") { engine.pause(for: 3 * 3600) }
+                    Button("Until tomorrow morning") {
+                        engine.pause(for: Schedule.nextDate(atMinute: settings.morning, after: Date()).timeIntervalSinceNow)
+                    }
+                } label: {
+                    Label("Pause", systemImage: "pause.fill")
                 }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .disabled(!settings.enabled)
             }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
+
+            Button { page = .shortcuts } label: { Label("Shortcuts", systemImage: "keyboard") }
+                .buttonStyle(.borderless)
 
             Spacer()
-            Toggle("Open at login", isOn: launchAtLogin)
-                .toggleStyle(.checkbox)
-            Spacer()
-            Button("Quit", action: onQuit)
+
+            Menu {
+                Toggle("Open at login", isOn: launchAtLogin)
+                Divider()
+                Button("Quit Summerset", action: onQuit)
+            } label: {
+                Image(systemName: "gearshape")
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Settings")
         }
-        .controlSize(.small)
+        .font(.callout)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
     }
 
     private var launchAtLogin: Binding<Bool> {
@@ -156,60 +233,296 @@ struct PanelView: View {
             }
         )
     }
+
+    private func pct(_ v: Double) -> String { "\(Int((v * 100).rounded()))%" }
+}
+
+// MARK: - Shortcuts page
+
+struct ShortcutsPage: View {
+    @ObservedObject var hotkeys: Hotkeys
+    var onBack: () -> Void
+
+    @State private var recording: HotkeyAction?
+    @State private var monitor: Any?
+    @State private var rejected = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Button(action: onBack) {
+                    Label("Back", systemImage: "chevron.left")
+                }
+                .buttonStyle(.borderless)
+                Spacer()
+            }
+            .font(.callout)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Keyboard shortcuts").font(.system(size: 17, weight: .semibold))
+                Text("These work in every app, even when this panel is closed. Each press changes red by 10%.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            VStack(spacing: 0) {
+                ForEach(Array(HotkeyAction.allCases.enumerated()), id: \.element) { index, action in
+                    if index > 0 { Divider() }
+                    HStack {
+                        Text(action.title).font(.callout)
+                        Spacer()
+                        keyButton(for: action)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                }
+            }
+            .background(Card())
+
+            Text(recording == nil
+                 ? "To change a shortcut, click it and press the new keys."
+                 : (rejected ? "Include ⌃, ⌥ or ⌘ in the shortcut, or use an F-key."
+                             : "Press the new keys. Press Delete to remove the shortcut, or Esc to cancel."))
+                .font(.caption)
+                .foregroundStyle(rejected ? Brand.orange : .secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack {
+                Spacer()
+                Button("Restore defaults") { stopRecording(); hotkeys.restoreDefaults() }
+                    .controlSize(.small)
+            }
+        }
+        .padding(16)
+        .onDisappear { stopRecording() }
+    }
+
+    private func keyButton(for action: HotkeyAction) -> some View {
+        let isRecording = recording == action
+        return Button {
+            isRecording ? stopRecording() : startRecording(action)
+        } label: {
+            Text(isRecording ? "Press keys" : (hotkeys.shortcuts[action]?.display ?? "None"))
+                .font(.system(size: 13, weight: .medium, design: .rounded))
+                .foregroundStyle(hotkeys.shortcuts[action] == nil && !isRecording ? .secondary : .primary)
+                .frame(minWidth: 84)
+                .padding(.vertical, 4)
+                .padding(.horizontal, 8)
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(isRecording ? Brand.orange.opacity(0.14) : Color.primary.opacity(0.07)))
+                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(isRecording ? Brand.orange : .clear, lineWidth: 1))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func startRecording(_ action: HotkeyAction) {
+        stopRecording()
+        recording = action
+        rejected = false
+        hotkeys.suspend(true)
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            let plain = event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty
+            if event.keyCode == UInt16(kVK_Escape) {
+                stopRecording()
+            } else if plain && (event.keyCode == UInt16(kVK_Delete) || event.keyCode == UInt16(kVK_ForwardDelete)) {
+                hotkeys.set(nil, for: action)
+                stopRecording()
+            } else if let shortcut = Shortcut(event: event) {
+                hotkeys.set(shortcut, for: action)
+                stopRecording()
+            } else {
+                rejected = true
+                NSSound.beep()
+            }
+            return nil
+        }
+    }
+
+    private func stopRecording() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        recording = nil
+        rejected = false
+        hotkeys.suspend(false)
+    }
 }
 
 // MARK: - Pieces
 
-struct LabeledSlider: View {
-    let label: String
-    @Binding var value: Double
-    var range: ClosedRange<Double> = 0...1
-    var indent = false
-    var swatch: Tint?
-
+/// The grouped background used for each block of controls.
+struct Card: View {
     var body: some View {
-        HStack(spacing: 8) {
-            Text(label)
-                .frame(width: indent ? 52 : 36, alignment: indent ? .trailing : .leading)
-                .foregroundStyle(indent ? .secondary : .primary)
-            Slider(value: $value, in: range)
-            Text("\(Int((value * 100).rounded()))%")
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-                .frame(width: 38, alignment: .trailing)
-            if let s = swatch {
-                RoundedRectangle(cornerRadius: 3)
-                    .fill(Color(red: s.red, green: s.green, blue: s.blue))
-                    .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(.secondary.opacity(0.4)))
-                    .frame(width: 14, height: 14)
-            } else {
-                Color.clear.frame(width: 14, height: 14)
-            }
-        }
-        .font(.callout)
+        RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .fill(Color.primary.opacity(0.045))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5))
     }
 }
 
-struct TimeRow: View {
-    let label: String
+/// Schedule or Always on.
+struct ModeSwitch: View {
+    @Binding var mode: Mode
+
+    var body: some View {
+        HStack(spacing: 2) {
+            segment(.schedule, "Schedule", "clock")
+            segment(.always, "Always on", "sun.max")
+        }
+        .padding(2)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.07)))
+    }
+
+    private func segment(_ value: Mode, _ title: String, _ icon: String) -> some View {
+        let selected = mode == value
+        return Button {
+            withAnimation(.easeOut(duration: 0.15)) { mode = value }
+        } label: {
+            Label(title, systemImage: icon)
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(selected ? .primary : .secondary)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 5)
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(selected ? Color(nsColor: .controlBackgroundColor) : .clear)
+                    .shadow(color: .black.opacity(selected ? 0.15 : 0), radius: 1, y: 0.5))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// A slider whose track shows the colours it produces.
+struct GradientSlider: View {
+    let title: String
+    @Binding var value: Double
+    var range: ClosedRange<Double> = 0...1
+    let track: LinearGradient
+
+    private let knob: CGFloat = 18
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Text(title).font(.callout)
+                Spacer()
+                Text("\(Int((value * 100).rounded()))%")
+                    .font(.callout.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            GeometryReader { geo in
+                let span = range.upperBound - range.lowerBound
+                let fraction = min(max((value - range.lowerBound) / span, 0), 1)
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(track)
+                        .frame(height: 8)
+                        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.15), lineWidth: 0.5))
+                    Circle()
+                        .fill(Color.white)
+                        .overlay(Circle().strokeBorder(Color.black.opacity(0.12), lineWidth: 0.5))
+                        .shadow(color: .black.opacity(0.3), radius: 1.5, y: 0.5)
+                        .frame(width: knob, height: knob)
+                        .offset(x: (geo.size.width - knob) * fraction)
+                }
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0).onChanged { g in
+                    let f = min(max((g.location.x - knob / 2) / (geo.size.width - knob), 0), 1)
+                    value = range.lowerBound + f * span
+                })
+            }
+            .frame(height: knob + 2)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue("\(Int((value * 100).rounded())) percent")
+        .accessibilityAdjustableAction { direction in
+            let step = 0.05
+            switch direction {
+            case .increment: value = min(value + step, range.upperBound)
+            case .decrement: value = max(value - step, range.lowerBound)
+            @unknown default: break
+            }
+        }
+    }
+}
+
+/// One line of the schedule: colour, name, start time. Click it to show its sliders.
+struct PhaseRow<Controls: View>: View {
+    let phase: Phase
+    @Binding var minutes: Int
+    let summary: String
+    let tint: Tint
+    @Binding var expanded: Phase?
+    @ViewBuilder var controls: Controls
+
+    private var isOpen: Bool { expanded == phase }
+    private var canOpen: Bool { phase != .day }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                HStack(spacing: 10) {
+                    Circle()
+                        .fill(Brand.color(tint))
+                        .overlay(Circle().strokeBorder(Color.primary.opacity(0.2), lineWidth: 0.5))
+                        .frame(width: 12, height: 12)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(phase.rawValue).font(.callout.weight(.medium))
+                        Text(summary).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 4)
+                }
+                .contentShape(Rectangle())
+                .onTapGesture { toggle() }
+
+                TimeField(minutes: $minutes)
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+                    .rotationEffect(.degrees(isOpen ? 90 : 0))
+                    .frame(width: 12)
+                    .opacity(canOpen ? 1 : 0)
+                    .contentShape(Rectangle())
+                    .onTapGesture { toggle() }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+
+            if isOpen {
+                VStack(spacing: 10) { controls }
+                    .padding(.horizontal, 12)
+                    .padding(.leading, 22)
+                    .padding(.bottom, 12)
+            }
+        }
+        .help(canOpen ? "Click to change how red \(phase.rawValue.lowercased()) is" : "")
+    }
+
+    private func toggle() {
+        guard canOpen else { return }
+        withAnimation(.easeOut(duration: 0.18)) { expanded = isOpen ? nil : phase }
+    }
+}
+
+struct TimeField: View {
     @Binding var minutes: Int
 
     var body: some View {
-        HStack {
-            Text(label)
-            Spacer()
-            DatePicker("", selection: Binding(
-                get: { Calendar.current.date(byAdding: .minute, value: minutes, to: Calendar.current.startOfDay(for: Date()))! },
-                set: {
-                    let c = Calendar.current.dateComponents([.hour, .minute], from: $0)
-                    minutes = (c.hour ?? 0) * 60 + (c.minute ?? 0)
-                }
-            ), displayedComponents: .hourAndMinute)
-            .labelsHidden()
-            .datePickerStyle(.field)
-            .fixedSize()
-        }
-        .font(.callout)
+        DatePicker("", selection: Binding(
+            get: { Calendar.current.date(byAdding: .minute, value: minutes, to: Calendar.current.startOfDay(for: Date()))! },
+            set: {
+                let c = Calendar.current.dateComponents([.hour, .minute], from: $0)
+                minutes = (c.hour ?? 0) * 60 + (c.minute ?? 0)
+            }
+        ), displayedComponents: .hourAndMinute)
+        .labelsHidden()
+        .datePickerStyle(.field)
+        .fixedSize()
     }
 }
 
@@ -227,25 +540,26 @@ struct DayStrip: View {
                     let minute = Double(i) * 1440 / Double(steps)
                     let t = ColorMath.tint(for: schedule.level(atMinute: minute).level)
                     ctx.fill(Path(CGRect(x: CGFloat(i) * w, y: 0, width: w + 0.5, height: size.height)),
-                             with: .color(Color(red: t.red, green: t.green, blue: t.blue)))
+                             with: .color(Brand.color(t)))
                 }
                 let x = size.width * CGFloat(Schedule.minuteOfDay(Date()) / 1440)
-                ctx.fill(Path(CGRect(x: x - 1, y: 0, width: 2, height: size.height)), with: .color(.primary))
+                ctx.fill(Path(roundedRect: CGRect(x: x - 2, y: 0, width: 4, height: size.height), cornerRadius: 2),
+                         with: .color(.white))
+                ctx.fill(Path(CGRect(x: x - 1, y: 0, width: 2, height: size.height)), with: .color(.black.opacity(0.75)))
             }
-            .frame(height: 18)
-            .clipShape(RoundedRectangle(cornerRadius: 4))
-            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.secondary.opacity(0.3)))
+            .frame(height: 14)
+            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Color.primary.opacity(0.15), lineWidth: 0.5))
 
             HStack {
-                ForEach([0, 6, 12, 18], id: \.self) { h in
-                    Text(String(format: "%02d:00", h))
-                    if h != 18 { Spacer() }
+                ForEach(["00:00", "06:00", "12:00", "18:00", "24:00"], id: \.self) { label in
+                    Text(label)
+                    if label != "24:00" { Spacer() }
                 }
-                Spacer()
-                Text("24:00")
             }
-            .font(.caption2)
-            .foregroundStyle(.secondary)
+            .font(.caption2.monospacedDigit())
+            .foregroundStyle(.tertiary)
         }
+        .help("Your schedule across the day. The line marks the time now.")
     }
 }

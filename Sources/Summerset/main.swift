@@ -16,17 +16,24 @@ if args.contains("--print-day") {
     exit(0)
 }
 
-// `Summerset --snapshot <dir>` renders the panel to a PNG without touching the screen.
+// `Summerset --snapshot <dir>` renders the panel pages to PNGs without touching the screen.
 if let i = args.firstIndex(of: "--snapshot"), i + 1 < args.count {
     MainActor.assumeIsolated {
-        let view = PanelView(engine: Engine.shared, settings: Preferences.shared)
-            .background(Color(nsColor: .windowBackgroundColor))
-        let renderer = ImageRenderer(content: view)
-        renderer.scale = 2
-        if let tiff = renderer.nsImage?.tiffRepresentation,
-           let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
-            try? png.write(to: URL(fileURLWithPath: args[i + 1]).appendingPathComponent("panel.png"))
+        let dir = URL(fileURLWithPath: args[i + 1])
+        Engine.shared.preview()
+        @MainActor func render<V: View>(_ view: V, _ name: String) {
+            let renderer = ImageRenderer(content: view.background(Color(nsColor: .windowBackgroundColor)))
+            renderer.scale = 2
+            if let tiff = renderer.nsImage?.tiffRepresentation,
+               let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+                try? png.write(to: dir.appendingPathComponent(name))
+            }
         }
+        render(PanelView(engine: Engine.shared, settings: Preferences.shared), "panel.png")
+        render(PanelView(engine: Engine.shared, settings: Preferences.shared, page: .shortcuts), "shortcuts.png")
+        HUD.shared.model.title = "Red"
+        HUD.shared.model.warmth = 0.6
+        render(HUDView(model: HUD.shared.model).frame(width: 240, height: 76), "hud.png")
     }
     exit(0)
 }
@@ -46,9 +53,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         popover.behavior = .transient
-        popover.contentViewController = NSHostingController(
+        let host = NSHostingController(
             rootView: PanelView(engine: engine, settings: engine.settings, onQuit: { NSApp.terminate(nil) })
         )
+        host.sizingOptions = [.preferredContentSize] // the popover grows and shrinks with the page
+        popover.contentViewController = host
+        popover.animates = true
 
         if let button = statusItem.button {
             button.target = self
@@ -57,6 +67,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         engine.start()
+
+        Hotkeys.shared.onPress = { [weak self] action in self?.handle(action) }
+        Hotkeys.shared.start()
 
         engine.objectWillChange
             .merge(with: engine.settings.objectWillChange)
@@ -90,16 +103,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private lazy var menuBarIcon: NSImage? = {
-        let image = NSImage(named: "MenuBarIcon")
-        image?.size = NSSize(width: 18, height: 18)
-        image?.isTemplate = true
-        image?.accessibilityDescription = "Summerset"
-        return image
-    }()
+    private func handle(_ action: HotkeyAction) {
+        switch action {
+        case .moreRed:
+            engine.stepRed(by: 0.1)
+            HUD.shared.show(title: "Red", warmth: engine.level.warmth)
+        case .lessRed:
+            engine.stepRed(by: -0.1)
+            HUD.shared.show(title: "Red", warmth: engine.level.warmth)
+        case .toggle:
+            engine.toggle()
+            let on = engine.settings.enabled
+            HUD.shared.show(title: on ? "Summerset on" : "Summerset off", warmth: on ? engine.level.warmth : nil, off: !on)
+        }
+    }
 
     private func refreshIcon() {
-        statusItem.button?.image = menuBarIcon
+        Brand.markNSImage.size = NSSize(width: 18, height: 18)
+        statusItem.button?.image = Brand.markNSImage
         // Faded while off or paused, so you can tell at a glance.
         statusItem.button?.appearsDisabled = !engine.settings.enabled || engine.pausedUntil != nil
     }

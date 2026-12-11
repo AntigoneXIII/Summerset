@@ -6,6 +6,7 @@ A macOS menu bar app that warms your screen toward orange and red in the evening
 - **Schedule:** set when day, evening and night start. Each change fades in over the time you pick (default 40 minutes).
 - **Red and dim:** set how red and how dim the screen gets for evening and for night.
 - **Change it any time:** drag the Red or Dim slider at the top of the panel. Your setting holds until the next scheduled change, or until you click "Go back to the schedule".
+- **Keyboard shortcuts that work in any app:** ⌃⌥⌘↑ adds 10% red, ⌃⌥⌘↓ takes 10% away, ⌃⌥⌘O turns Summerset on or off. A small overlay shows the new level. To change the keys, open the panel and click Shortcuts. The shortcuts need no Accessibility permission.
 - **Pause:** for 1 hour, 3 hours, or until the next morning.
 - Works on every connected display. The app scales each display's own calibrated colour curve, so your colour profile stays in effect.
 - When the app quits or crashes, macOS puts the screen back to normal colours.

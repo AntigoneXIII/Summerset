@@ -50,6 +50,13 @@ final class Engine: ObservableObject {
         update(fade: 1.5)
     }
 
+    /// Fill in what the panel shows without touching the screen (for `--snapshot`).
+    func preview() {
+        let scheduled = scheduledNow
+        phase = scheduled.phase
+        level = settings.mode == .always ? Level(warmth: settings.alwaysWarmth, dim: settings.alwaysDim) : scheduled.level
+    }
+
     func stop() {
         timer?.invalidate()
         gamma.restore()
@@ -76,6 +83,21 @@ final class Engine: ObservableObject {
         pausedUntil = nil
         if !settings.enabled { settings.enabled = true }
         update(fade: 0)
+    }
+
+    /// Change red by `delta` (e.g. +0.1) from wherever it is now. Used by the keyboard shortcuts.
+    func stepRed(by delta: Double) {
+        let base = (settings.enabled && pausedUntil == nil) ? level.warmth : 0
+        let next = (min(max(base + delta, 0), 1) * 20).rounded() / 20 // land on 5% steps
+        setManual(warmth: next)
+    }
+
+    func toggle() {
+        if pausedUntil != nil {
+            resume()
+        } else {
+            settings.enabled.toggle()
+        }
     }
 
     func followSchedule() {
